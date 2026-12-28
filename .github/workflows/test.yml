@@ -86,7 +86,8 @@ jobs:
 
       - name: Run the load test
         env:
-          POCL_DEBUG: ${{ matrix.driver == 'pocl' && 'error,warning' || '' }}
+          # pocl runs a whole work group on its own thread's small stack. The biggest groups overflow it
+          POCL_MAX_WORK_GROUP_SIZE: 64
         run: |
           & "$env:CONDA\Scripts\conda.exe" run -p C:\opencl --no-capture-output powershell -NoProfile -ExecutionPolicy Bypass -File .\check-gpu-load.ps1 -Seconds 10 -UseProcessor
           $report = Get-Content (Get-ChildItem ([Environment]::GetFolderPath('Desktop')) -Filter 'pc-gpu-report-*.txt').FullName
