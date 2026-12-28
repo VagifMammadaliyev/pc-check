@@ -197,6 +197,7 @@ if (-not $isAdmin) {
 Invoke-Section 'CPU' {
     $cpu = @(Get-CimInstance Win32_Processor)[0]
     $name = "$($cpu.Name)".Trim()
+    if (-not $name) { throw 'Windows returned no processor name.' }
     Out-Field 'Name' $name
     Out-Field 'Cores / threads' "$($cpu.NumberOfCores) / $($cpu.NumberOfLogicalProcessors)"
     Out-Field 'Base speed' ('{0:N2} GHz (a 9950X has 4.30)' -f ($cpu.MaxClockSpeed / 1000))
@@ -219,7 +220,8 @@ Invoke-Section 'CPU' {
 
 Invoke-Section 'MOTHERBOARD' {
     $board = @(Get-CimInstance Win32_BaseBoard)[0]
-    $bios = @(Get-CimInstance Win32_BIOS)[0]
+    if (-not $board.Product) { throw 'Windows returned no motherboard name.' }
+    $bios = @(Get-Optional { Get-CimInstance Win32_BIOS })[0]
     $found = "$($board.Manufacturer) $($board.Product)"
     Out-Field 'Manufacturer' $board.Manufacturer
     Out-Field 'Model' $board.Product
@@ -239,7 +241,8 @@ Invoke-Section 'MOTHERBOARD' {
 # ---------------------------------------------------------------- RAM
 
 Invoke-Section 'RAM' {
-    $sticks = @(Get-CimInstance Win32_PhysicalMemory)
+    $sticks = @(Get-CimInstance Win32_PhysicalMemory | Where-Object { $_.Capacity })
+    if (-not $sticks.Count) { throw 'Windows returned no memory sticks.' }
     $totalGB = [math]::Round(($sticks | Measure-Object Capacity -Sum).Sum / 1GB)
     Out-Field 'Total' "$totalGB GB in $($sticks.Count) stick(s)"
     foreach ($s in $sticks) {
@@ -311,6 +314,7 @@ Invoke-Section 'GRAPHICS CARD' {
     }
     Out-Line '  A second "AMD Radeon(TM) Graphics" entry is normal. It is the small GPU inside the CPU.'
 
+    if (-not @($names | Where-Object { $_ }).Count) { throw 'Windows returned no graphics card.' }
     if (-not $card) { Set-Check 'Graphics card' 'BAD' ($names -join ', ') 'The listing says XFX RX 7900 XT.' }
     else {
         $found = "$($card.Maker) $($card.Chip)"
@@ -355,8 +359,11 @@ Invoke-Section 'DRIVES' {
                 $id = (Get-CimInstance Win32_DiskDrive -Filter "Index=$number").PNPDeviceID
                 $parent = (Get-PnpDeviceProperty -InstanceId $id -KeyName 'DEVPKEY_Device_Parent').Data
                 $value = @{}
-                foreach ($key in 'CurrentLinkSpeed', 'MaxLinkSpeed', 'CurrentLinkWidth') {
-                    $value[$key] = (Get-PnpDeviceProperty -InstanceId $parent -KeyName "DEVPKEY_PciDevice_$key").Data
+                $keys = @{ CurrentLinkSpeed = 9; CurrentLinkWidth = 10; MaxLinkSpeed = 11 }
+                foreach ($key in $keys.Keys) {
+                    $value[$key] = Get-Optional { (Get-PnpDeviceProperty -InstanceId $parent -KeyName "DEVPKEY_PciDevice_$key").Data }
+                    # Same value by its number, in case Windows does not know the name
+                    if (-not $value[$key]) { $value[$key] = Get-Optional { (Get-PnpDeviceProperty -InstanceId $parent -KeyName "{3AB22E31-8264-4B4E-9AF5-A8D2D8E33E62} $($keys[$key])").Data } }
                 }
                 $value
             }
@@ -413,7 +420,8 @@ Invoke-Section 'DRIVES' {
 
     $found = '{0}, {1:N0} GB' -f $main.Model, ($main.Size / 1e9)
     if ($main.MaxGen) { $found += ", Gen$($main.MaxGen)" }
-    if (-not $isClaimed) { Set-Check 'SSD model' 'BAD' $found 'The listing says a 2 TB Crucial drive.' }
+    if (-not $main.Model) { Set-Check 'SSD model' 'UNKNOWN' 'Windows did not give the name' }
+    elseif (-not $isClaimed) { Set-Check 'SSD model' 'BAD' $found 'The listing says a 2 TB Crucial drive.' }
     elseif ($main.MaxGen -and $main.MaxGen -lt 5) { Set-Check 'SSD model' 'BAD' $found "The listing says Gen5, but this drive only supports Gen$($main.MaxGen)." }
     elseif (-not $main.MaxGen) { Set-Check 'SSD model' 'CHECK' $found 'PCIe generation could not be read. Look up the model number.' }
     elseif ($main.NowGen -lt 5) { Set-Check 'SSD model' 'CHECK' $found "A Gen5 drive running at Gen$($main.NowGen). It may be in the wrong M.2 slot." }
@@ -422,7 +430,10 @@ Invoke-Section 'DRIVES' {
     if ($main.Smart) {
         $m = $main.Smart
         $found = "$(Format-Data $m.WrittenTB) written, $(Format-Data $m.ReadTB) read, $($m.PowerOnHours) hours on, $($m.UsedPercent)% life used"
-        if ($m.CriticalWarning -or $m.MediaErrors) { Set-Check 'SSD usage' 'BAD' $found 'The drive reports errors. Do not accept it.' }
+        if (-not $m.WrittenTB -and -not $m.PowerCycles) {
+            Set-Check 'SSD usage' 'CHECK' $found 'All zero is impossible on a drive in use. The counters were reset or are hidden. Run check-tamper.ps1.'
+        }
+        elseif ($m.CriticalWarning -or $m.MediaErrors) { Set-Check 'SSD usage' 'BAD' $found 'The drive reports errors. Do not accept it.' }
         elseif ($m.WrittenTB -lt 0.5 -and $m.PowerOnHours -lt 100) { Set-Check 'SSD usage' 'OK' $found 'Fits a new drive with Windows installed.' }
         elseif ($m.WrittenTB -lt 5 -and $m.PowerOnHours -lt 500) { Set-Check 'SSD usage' 'CHECK' $found 'More than a fresh Windows install needs. Ask why.' }
         else { Set-Check 'SSD usage' 'BAD' $found 'This is a used drive.' }
@@ -458,7 +469,10 @@ Invoke-Section 'WINDOWS' {
 
     $broken = @(Get-CimInstance Win32_PnPEntity -Filter 'ConfigManagerErrorCode<>0')
     Out-Field 'Devices with problems' $broken.Count
-    foreach ($b in $broken) { Out-Line "      - $($b.Name) (code $($b.ConfigManagerErrorCode))" 'Yellow' }
+    foreach ($b in $broken) {
+        $label = if ($b.Name) { $b.Name } else { "Unknown device $($b.DeviceID)" }
+        Out-Line "      - $label (code $($b.ConfigManagerErrorCode))" 'Yellow'
+    }
 
     $licence = @(Get-CimInstance SoftwareLicensingProduct -Filter "ApplicationID='55c92734-d682-4d71-983e-d6ec3f16059f' AND PartialProductKey IS NOT NULL")[0]
     Out-Field 'Licence type' $licence.Description

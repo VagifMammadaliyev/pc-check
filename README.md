@@ -40,6 +40,14 @@ The expected parts are written inside the scripts. On any other PC, `BAD` result
    .\check-cmd.cmd
    ```
 
+**"Running scripts is disabled on this system"?** Some changed versions of Windows block scripts. This form still works, with any of the script names:
+
+```powershell
+powershell -NoProfile -Command "iex (Get-Content .\check-pc.ps1 -Raw)"
+```
+
+**Pirated or "lite" Windows?** Parts such as the antivirus are often removed. The scripts skip what is missing and show `UNKNOWN` or `SKIP`.
+
 **No internet there?** Copy the five files to a USB stick first. In the terminal, type `cd D:\` (use the stick's letter) and start from step 3.
 
 ## Read the results

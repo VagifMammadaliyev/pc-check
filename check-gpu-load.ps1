@@ -11,7 +11,10 @@
   It is a normal heavy load, like a game. It changes no speed, voltage or fan settings. Ctrl+C stops it.
   It cannot tell how much the card was used before, because graphics cards do not record that.
 #>
-param([int]$Seconds = 60)
+param(
+    [int]$Seconds = 60,
+    [switch]$UseProcessor   # only for testing this script on a PC without a graphics card
+)
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -142,7 +145,7 @@ __kernel void verify(__global uint* m, uint seed, volatile __global uint* wrong)
     static string Text(IntPtr device, uint what) { return Encoding.ASCII.GetString(Info(device, what)).Trim('\0', ' '); }
     static ulong Number(IntPtr device, uint what) { return BitConverter.ToUInt64(Info(device, what), 0); }
 
-    public static List<Card> Find()
+    public static List<Card> Find(ulong type)
     {
         List<Card> cards = new List<Card>();
         uint count;
@@ -152,9 +155,9 @@ __kernel void verify(__global uint* m, uint seed, volatile __global uint* wrong)
         foreach (IntPtr platform in platforms)
         {
             uint n;
-            if (clGetDeviceIDs(platform, 4, 0, null, out n) != 0 || n == 0) continue;   // 4 = graphics cards only
+            if (clGetDeviceIDs(platform, type, 0, null, out n) != 0 || n == 0) continue;
             IntPtr[] ids = new IntPtr[n];
-            clGetDeviceIDs(platform, 4, n, ids, out n);
+            clGetDeviceIDs(platform, type, n, ids, out n);
             foreach (IntPtr id in ids)
             {
                 string board = Text(id, 0x4038);   // full product name, AMD only
@@ -446,13 +449,11 @@ function Format-Reading($r) {
 $began = Get-Date
 Out-Line 'GRAPHICS CARD LOAD TEST' 'White'
 Out-Line ('Created {0:yyyy-MM-dd HH:mm} on {1}' -f $began, $env:COMPUTERNAME)
-Out-Line "The card will be fully busy for about $Seconds seconds. Fans will get louder. That is normal."
-Out-Line 'Watch the screen for flashing, coloured dots or lines, and listen for rattling. Ctrl+C stops the test.'
 
 $null = Get-Optional { if (-not ('GpuLoad' -as [type])) { Add-Type -TypeDefinition $LoadSource } }
 $null = Get-Optional { if (-not ('AmdSensors' -as [type])) { Add-Type -TypeDefinition $SensorSource } }
 
-$cards = @(Get-Optional { [GpuLoad]::Find() } | Where-Object { $_ })
+$cards = @(Get-Optional { [GpuLoad]::Find($(if ($UseProcessor) { 2 } else { 4 })) } | Where-Object { $_ })
 $card = @($cards | Sort-Object @{ Expression = 'Shared' }, @{ Expression = 'Memory'; Descending = $true })[0]
 
 Out-Line
@@ -474,6 +475,8 @@ $hung = $false
 if ($card) {
     Out-Line
     Out-Line '=== TEST ===' 'Cyan'
+    Out-Line "  The card will be fully busy for about $Seconds seconds. Fans will get louder. That is normal."
+    Out-Line '  Watch the screen for flashing, coloured dots or lines, and listen for rattling. Ctrl+C stops the test.'
     [GpuLoad]::Start($card, $Seconds)
     $watch = [Diagnostics.Stopwatch]::StartNew()
     $stage = ''; $lastBatches = -1; $lastProgress = 0; $lastPrint = -10

@@ -44,3 +44,86 @@ jobs:
           $errors = Get-Content errors.txt -Raw
           if ("$errors".Trim()) { $errors; exit 1 }
           'No errors were printed.'
+
+  # The Windows test machines have no graphics card, so the load runs on the processor through PoCL
+  gpu-load-on-processor:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install a software OpenCL driver
+        run: |
+          & "$env:CONDA\Scripts\conda.exe" create -y -q -p C:\pocl -c conda-forge --override-channels pocl khronos-opencl-icd-loader
+          Get-ChildItem C:\pocl -Recurse -Include 'OpenCL.dll', 'pocl*.dll', '*.icd' | ForEach-Object FullName
+          $driver = Get-ChildItem C:\pocl -Recurse -Filter 'pocl*.dll' | Select-Object -First 1
+          $key = 'HKLM:\SOFTWARE\Khronos\OpenCL\Vendors'
+          New-Item $key -Force | Out-Null
+          New-ItemProperty $key -Name $driver.FullName -Value 0 -PropertyType DWord -Force | Out-Null
+          Add-Content $env:GITHUB_PATH 'C:\pocl\Library\bin'
+
+      - name: Run the load test
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\check-gpu-load.ps1 -Seconds 10 -UseProcessor
+          $report = Get-Content (Get-ChildItem ([Environment]::GetFolderPath('Desktop')) -Filter 'pc-gpu-report-*.txt').FullName
+          $report | Select-String 'detail\]'
+          if (-not ($report | Select-String '^\[OK +\] Stability')) { 'The load did not run correctly.'; exit 1 }
+
+  # Pirated and "lite" versions of Windows often have parts removed or switched off
+  damaged-windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        damage: [parts-removed, wmi-off, scripts-blocked]
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Remove the security, storage and task commands
+        if: matrix.damage == 'parts-removed'
+        run: |
+          Stop-Service EventLog -Force -ErrorAction SilentlyContinue
+          foreach ($name in 'Defender', 'Storage', 'SecureBoot', 'ScheduledTasks', 'PnpDevice') {
+            $folder = "$env:windir\System32\WindowsPowerShell\v1.0\Modules\$name"
+            takeown /f $folder /r /d y | Out-Null
+            icacls $folder /grant 'Administrators:F' /t /q | Out-Null
+            Remove-Item $folder -Recurse -Force
+            "$name removed: $(-not (Test-Path $folder))"
+          }
+
+      - name: Switch off the Windows hardware database
+        if: matrix.damage == 'wmi-off'
+        run: |
+          Set-Service winmgmt -StartupType Disabled
+          Stop-Service winmgmt -Force
+          Get-Service winmgmt
+
+      - name: Block all scripts by policy
+        if: matrix.damage == 'scripts-blocked'
+        run: |
+          $key = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\PowerShell'
+          New-Item $key -Force | Out-Null
+          Set-ItemProperty $key EnableScripts 0 -Type DWord
+
+      - name: Run every script
+        shell: cmd
+        run: |
+          if "${{ matrix.damage }}"=="scripts-blocked" (
+            for %%s in (check-pc check-tamper check-gpu-load check-basic) do powershell -NoProfile -Command "iex (Get-Content .\%%s.ps1 -Raw)" 2>> errors.txt
+          ) else (
+            for %%s in (check-pc check-tamper check-gpu-load check-basic) do powershell -NoProfile -ExecutionPolicy Bypass -File .\%%s.ps1 2>> errors.txt
+          )
+          call .\check-cmd.cmd < NUL 2>> errors.txt
+
+      - name: Fail if anything was printed as an error
+        shell: cmd
+        run: |
+          for %%f in (errors.txt) do if %%~zf GTR 0 (type errors.txt & exit /b 1)
+          echo No errors were printed.

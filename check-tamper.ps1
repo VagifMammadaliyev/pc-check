@@ -215,6 +215,7 @@ function Get-FirmwareText($Entry, [int]$Offset) {
 
 # Turns the processor's built-in signature into "Family x Model y"
 function Get-ChipId([uint32]$Signature) {
+    if (-not $Signature) { return }   # zero means "not reported"
     $family = ($Signature -shr 8) -band 15
     $model = ($Signature -shr 4) -band 15
     if ($family -eq 6 -or $family -eq 15) { $model += (($Signature -shr 16) -band 15) * 16 }
@@ -251,6 +252,7 @@ $Gpus = @(Get-Hardware 'Win32_VideoController')
 $Drives = @(Get-Hardware 'Win32_DiskDrive')
 $Devices = @(Get-Hardware 'Win32_PnPEntity')
 $Computer = @(Get-Hardware 'Win32_ComputerSystem')[0]
+$IsVirtual = "$($Computer.Manufacturer) $($Computer.Model)" -match 'VMware|VirtualBox|innotek|QEMU|KVM|Xen|Parallels|Virtual Machine|Bochs'
 $Os = @(Get-Hardware 'Win32_OperatingSystem')[0]
 $CpuKeys = @(Get-Optional { Get-ItemProperty "$HardwareKey\CentralProcessor\*" } | Where-Object { $_ })
 
@@ -308,7 +310,8 @@ Invoke-Check 'Processor name fits the chip' @{
     $ok = $null
     if ($Cpu.Name -match '(\d+)-Core') {
         $lines += "Name promises       : $($Matches[1]) cores"
-        $ok = [int]$Matches[1] -eq [int]$Cpu.NumberOfCores
+        # A virtual machine gets only some of the cores, so there is nothing to judge
+        if (-not $IsVirtual) { $ok = [int]$Matches[1] -eq [int]$Cpu.NumberOfCores }
     }
     if ($Cpu.Name -match '9950X') {
         $lines += 'A real 9950X has    : 16 / 32, Family 26 Model 68'
@@ -523,8 +526,9 @@ foreach ($drive in $nvmeDrives) {
             foreach ($f in @(Get-ChildItem "$($p.DriveLetter):\" -Force -Filter '*.sys' -ErrorAction SilentlyContinue)) { $used -= $f.Length }
         }
         $used = $used / 1e9
-        if ($used -le 0) { return }
-        @{ Ok = ($written -ge $used * 0.7 - 10)
+        if ($used -le 1) { return @{ Ok = $null; Evidence = @('There is almost no data on this drive, so there is nothing to compare.') } }
+        $allZero = -not $written -and -not [BitConverter]::ToUInt64($smart, 112)
+        @{ Ok = ($written -ge $used * 0.7 - 10 -and -not $allZero)
             Evidence = @(('Total ever written  : {0:N0} GB' -f $written), ('Data on it now      : {0:N0} GB' -f $used)) }
     }
 
@@ -551,8 +555,7 @@ Invoke-Check 'Real PC, not a virtual one' @{
     ByHand   = 'Task Manager > Performance > CPU must not say "Virtual machine: Yes".'
 } {
     if (-not $Computer) { return }
-    $text = "$($Computer.Manufacturer) $($Computer.Model)"
-    @{ Ok = ($text -notmatch 'VMware|VirtualBox|innotek|QEMU|KVM|Xen|Parallels|Virtual Machine|Bochs'); Evidence = @("System              : $text") }
+    @{ Ok = -not $IsVirtual; Evidence = @("System              : $($Computer.Manufacturer) $($Computer.Model)") }
 }
 
 Invoke-Check 'Driver signature checking is on' @{
@@ -759,7 +762,10 @@ Invoke-Check 'Event log was not cleared' @{
     $cleared = @()
     try { $cleared = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-Eventlog'; Id = 104 }) }
     catch { if ($_.FullyQualifiedErrorId -notmatch 'NoMatchingEventsFound') { throw } }
+    # Windows setup clears the log itself before the installation is finished
+    if ($Os.InstallDate) { $cleared = @($cleared | Where-Object { $_.TimeCreated -gt $Os.InstallDate }) }
     foreach ($e in $cleared) { $lines += ('Cleared on          : {0:yyyy-MM-dd HH:mm}' -f $e.TimeCreated) }
+    if (-not $cleared.Count) { $lines += 'Not cleared since Windows was installed.' }
     @{ Ok = -not $cleared.Count; Evidence = $lines }
 }
 
