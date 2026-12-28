@@ -17,6 +17,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# Some Windows commands ignore that setting and print red errors. This makes them follow it too.
+$PSDefaultParameterValues['*:ErrorAction'] = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $Seconds = [math]::Max(10, [math]::Min(600, $Seconds))
 
@@ -46,7 +48,7 @@ function Add-Detail($ErrorItem) {
 }
 
 function Get-Optional([scriptblock]$Body) {
-    try { & $Body } catch { Add-Detail $_; $null }
+    try { & $Body 2>$null } catch { Add-Detail $_; $null }
 }
 
 $Checks = [ordered]@{}
@@ -101,6 +103,7 @@ public static class GpuLoad
     // Progress, read by the script while the test runs
     public static volatile string Stage = "";
     public static volatile string Error = "";
+    public static string Notes = "";   // what the driver offered, for the report
     public static volatile bool Done, Stop;
     public static long Batches, WrongResults, MemoryErrors, MemoryTested;
     public static double Seconds, Operations, MemorySpeed, SlowestBlock;
@@ -149,13 +152,17 @@ __kernel void verify(__global uint* m, uint seed, volatile __global uint* wrong)
     {
         List<Card> cards = new List<Card>();
         uint count;
-        if (clGetPlatformIDs(0, null, out count) != 0 || count == 0) return cards;
+        int answer = clGetPlatformIDs(0, null, out count);
+        Notes = "OpenCL answer " + answer + ", drivers " + count;
+        if (answer != 0 || count == 0) return cards;
         IntPtr[] platforms = new IntPtr[count];
         clGetPlatformIDs(count, platforms, out count);
         foreach (IntPtr platform in platforms)
         {
             uint n;
-            if (clGetDeviceIDs(platform, type, 0, null, out n) != 0 || n == 0) continue;
+            answer = clGetDeviceIDs(platform, type, 0, null, out n);
+            Notes += "; device answer " + answer + ", devices " + n;
+            if (answer != 0 || n == 0) continue;
             IntPtr[] ids = new IntPtr[n];
             clGetDeviceIDs(platform, type, n, ids, out n);
             foreach (IntPtr id in ids)
@@ -454,6 +461,7 @@ $null = Get-Optional { if (-not ('GpuLoad' -as [type])) { Add-Type -TypeDefiniti
 $null = Get-Optional { if (-not ('AmdSensors' -as [type])) { Add-Type -TypeDefinition $SensorSource } }
 
 $cards = @(Get-Optional { [GpuLoad]::Find($(if ($UseProcessor) { 2 } else { 4 })) } | Where-Object { $_ })
+$null = Get-Optional { $Report.Add("    [detail] $([GpuLoad]::Notes)") }
 $card = @($cards | Sort-Object @{ Expression = 'Shared' }, @{ Expression = 'Memory'; Descending = $true })[0]
 
 Out-Line

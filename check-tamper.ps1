@@ -12,6 +12,8 @@
 #>
 
 $ErrorActionPreference = 'Stop'
+# Some Windows commands ignore that setting and print red errors. This makes them follow it too.
+$PSDefaultParameterValues['*:ErrorAction'] = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
 if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') {
@@ -43,7 +45,7 @@ function Add-Detail($ErrorItem) {
 }
 
 function Get-Optional([scriptblock]$Body) {
-    try { & $Body } catch { Add-Detail $_; $null }
+    try { & $Body 2>$null } catch { Add-Detail $_; $null }
 }
 
 # Hardware information from Windows, with the older command as a second way in
@@ -69,7 +71,7 @@ $Colors = @{ PASS = 'Green'; FLAG = 'Red'; INFO = 'Gray'; SKIP = 'Yellow' }
 #>
 function Invoke-Check([string]$Name, [hashtable]$About, [scriptblock]$Body) {
     $r = $null
-    try { $r = & $Body | Select-Object -Last 1 } catch { Add-Detail $_ }
+    try { $r = & $Body 2>$null | Select-Object -Last 1 } catch { Add-Detail $_ }
 
     $status = 'SKIP'
     if ($r) { $status = if ($null -eq $r.Ok) { 'INFO' } elseif ($r.Ok) { 'PASS' } else { 'FLAG' } }

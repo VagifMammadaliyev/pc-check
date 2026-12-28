@@ -28,6 +28,7 @@ jobs:
           if "${{ matrix.test }}"=="check-tamper" powershell -NoProfile -ExecutionPolicy Bypass -File .\check-tamper.ps1 2> errors.txt
           if "${{ matrix.test }}"=="check-gpu-load" powershell -NoProfile -ExecutionPolicy Bypass -File .\check-gpu-load.ps1 -Seconds 10 2> errors.txt
           if "${{ matrix.test }}"=="check-ssd-speed" powershell -NoProfile -ExecutionPolicy Bypass -File .\check-ssd-speed.ps1 2> errors.txt
+          if "${{ matrix.test }}"=="check-ssd-speed" powershell -NoProfile -ExecutionPolicy Bypass -File .\check-ssd-speed.ps1 -Folder D:\ 2>> errors.txt
           if "${{ matrix.test }}"=="check-cmd" call .\check-cmd.cmd < NUL 2> errors.txt
           if "${{ matrix.test }}"=="restricted-mode" powershell -NoProfile -ExecutionPolicy Bypass -Command "$ExecutionContext.SessionState.LanguageMode = 'ConstrainedLanguage'; & .\check-pc.ps1" 2> errors.txt
           if "${{ matrix.test }}"=="turkish-language" powershell -NoProfile -ExecutionPolicy Bypass -Command "[Threading.Thread]::CurrentThread.CurrentCulture = 'tr-TR'; & .\check-pc.ps1" 2> errors.txt
@@ -60,15 +61,14 @@ jobs:
         run: |
           & "$env:CONDA\Scripts\conda.exe" create -y -q -p C:\pocl -c conda-forge --override-channels pocl khronos-opencl-icd-loader
           Get-ChildItem C:\pocl -Recurse -Include 'OpenCL.dll', 'pocl*.dll', '*.icd' | ForEach-Object FullName
-          $driver = Get-ChildItem C:\pocl -Recurse -Filter 'pocl.dll' | Select-Object -First 1
-          $key = 'HKLM:\SOFTWARE\Khronos\OpenCL\Vendors'
-          New-Item $key -Force | Out-Null
-          New-ItemProperty $key -Name $driver.FullName -Value 0 -PropertyType DWord -Force | Out-Null
-          Add-Content $env:GITHUB_PATH 'C:\pocl\Library\bin'
 
       - name: Run the load test
         run: |
-          powershell -NoProfile -ExecutionPolicy Bypass -File .\check-gpu-load.ps1 -Seconds 10 -UseProcessor
+          $env:OCL_ICD_FILENAMES = 'C:\pocl\Library\bin\pocl.dll'
+          $key = 'HKLM:\SOFTWARE\Khronos\OpenCL\Vendors'
+          New-Item $key -Force | Out-Null
+          New-ItemProperty $key -Name $env:OCL_ICD_FILENAMES -Value 0 -PropertyType DWord -Force | Out-Null
+          & "$env:CONDA\Scripts\conda.exe" run -p C:\pocl --no-capture-output powershell -NoProfile -ExecutionPolicy Bypass -File .\check-gpu-load.ps1 -Seconds 10 -UseProcessor
           $report = Get-Content (Get-ChildItem ([Environment]::GetFolderPath('Desktop')) -Filter 'pc-gpu-report-*.txt').FullName
           $report | Select-String 'detail\]'
           if (-not ($report | Select-String '^\[OK +\] Stability')) { 'The load did not run correctly.'; exit 1 }
@@ -78,7 +78,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        damage: [parts-removed, wmi-off, scripts-blocked]
+        damage: [parts-removed, antivirus-broken, wmi-off, scripts-blocked]
     runs-on: windows-latest
     timeout-minutes: 20
     defaults:
@@ -98,6 +98,20 @@ jobs:
             Remove-Item $folder -Recurse -Force
             "$name removed: $(-not (Test-Path $folder))"
           }
+
+      # The antivirus commands exist, but every one of them prints an error
+      - name: Break the antivirus commands
+        if: matrix.damage == 'antivirus-broken'
+        run: |
+          $folder = "$env:windir\System32\WindowsPowerShell\v1.0\Modules\Defender"
+          takeown /f $folder /r /d y | Out-Null
+          icacls $folder /grant 'Administrators:F' /t /q | Out-Null
+          Remove-Item $folder -Recurse -Force
+          New-Item $folder -ItemType Directory | Out-Null
+          $broken = 'Get-MpPreference', 'Get-MpComputerStatus', 'Get-MpThreat' | ForEach-Object {
+            "function $_ { [CmdletBinding()] param() Write-Error 'Operation failed with the following error: 0x800106ba' }"
+          }
+          Set-Content "$folder\Defender.psm1" $broken
 
       - name: Switch off the Windows hardware database
         if: matrix.damage == 'wmi-off'

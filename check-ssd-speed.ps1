@@ -16,6 +16,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# Some Windows commands ignore that setting and print red errors. This makes them follow it too.
+$PSDefaultParameterValues['*:ErrorAction'] = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $SizeGB = [math]::Max(1, [math]::Min(16, $SizeGB))
 
@@ -45,7 +47,7 @@ function Add-Detail($ErrorItem) {
 }
 
 function Get-Optional([scriptblock]$Body) {
-    try { & $Body } catch { Add-Detail $_; $null }
+    try { & $Body 2>$null } catch { Add-Detail $_; $null }
 }
 
 $Checks = [ordered]@{}
@@ -241,7 +243,7 @@ if ($write) {
 if ($read -and $write) {
     # Crucial's numbers for the 2 TB P510 without a heatsink
     Out-Line
-    Out-Line '=== MEASURED AGAINST PROMISED (Crucial P510 2 TB) ===' 'Cyan'
+    Out-Line '=== COMPARED WITH THE LISTED DRIVE (Crucial P510 2 TB) ===' 'Cyan'
     Out-Line ('  {0,-8} {1,-14} {2,-14} {3}' -f '', 'measured', 'promised', 'share')
     Out-Line ('  {0,-8} {1,-14} {2,-14} {3:N0}%' -f 'Read', ('{0:N0} MB/s' -f $read), '10,000 MB/s', ($read / 100))
     Out-Line ('  {0,-8} {1,-14} {2,-14} {3:N0}%' -f 'Write', ('{0:N0} MB/s' -f $write), '8,700 MB/s', ($write / 87))

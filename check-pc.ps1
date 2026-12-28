@@ -12,6 +12,8 @@
 #>
 
 $ErrorActionPreference = 'Stop'
+# Some Windows commands ignore that setting and print red errors. This makes them follow it too.
+$PSDefaultParameterValues['*:ErrorAction'] = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
 if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') {
@@ -52,12 +54,12 @@ function Out-Field([string]$Name, $Value) {
 function Invoke-Section([string]$Title, [scriptblock]$Body) {
     Out-Line
     Out-Line "=== $Title ===" 'Cyan'
-    try { & $Body } catch { Out-Line '  (not available on this PC)'; Add-Detail $_ }
+    try { & $Body 2>$null } catch { Out-Line '  (not available on this PC)'; Add-Detail $_ }
 }
 
 # Runs an optional query. Returns nothing if it fails.
 function Get-Optional([scriptblock]$Body) {
-    try { & $Body } catch { Add-Detail $_; $null }
+    try { & $Body 2>$null } catch { Add-Detail $_; $null }
 }
 
 # ---------------------------------------------------------------- results

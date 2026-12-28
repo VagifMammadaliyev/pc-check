@@ -8,12 +8,14 @@
 #>
 
 $ErrorActionPreference = 'Stop'
+# Some Windows commands ignore that setting and print red errors. This makes them follow it too.
+$PSDefaultParameterValues['*:ErrorAction'] = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $Report = ''
 
 function Show([string]$Title, [scriptblock]$Body) {
     $text = ''
-    try { $text = (& $Body | Out-String).Trim() } catch { $text = '' }
+    try { $text = (& $Body 2>$null | Out-String).Trim() } catch { $text = '' }
     if (-not $text) { $text = '(not available on this PC)' }
     Write-Host "`n=== $Title ===" -ForegroundColor Cyan
     Write-Host $text
@@ -61,7 +63,7 @@ Show 'DRIVES, second source' {
     Get-CimInstance Win32_DiskDrive | Format-List Model, Size, FirmwareRevision, SerialNumber, Status
 }
 Show 'DRIVES, third source' {
-    Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\disk\Enum' | Format-List 0, 1, 2, 3
+    Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\disk\Enum' | Format-List '0', '1', '2', '3'
 }
 Show 'DRIVE USAGE (needs admin; a new drive has few hours and Wear 0)' {
     foreach ($disk in Get-PhysicalDisk) {
