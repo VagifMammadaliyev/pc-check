@@ -86,6 +86,16 @@ It shows how healthy the card is now. Graphics cards do not record how long they
 - 5,000 to 7,400 MB/s is Gen4 speed. Ask the seller to move the drive to the Gen5 slot.
 - 4 GB of writing is about 0.0003% of what the drive is rated for.
 
+## Take the reports with you
+
+Every script saves its full output in a file on the Desktop, with more technical detail than the screen shows. To join them into one file, `all-reports.txt`:
+
+```powershell
+$d = [Environment]::GetFolderPath('Desktop'); Get-Content "$d\pc-*report*.txt" -Encoding UTF8 | Set-Content "$d\all-reports.txt" -Encoding UTF8
+```
+
+Copy it to a USB stick. If you have none, take clear photos of each RESULT table. Do not sign in to your email or chat accounts on this PC: a pirated Windows can contain programs that steal passwords.
+
 ## Check in the BIOS (by hand)
 
 Scripts cannot run in the BIOS. You read it yourself, which takes about two minutes. It is the best second opinion, because it does not use the seller's Windows.
