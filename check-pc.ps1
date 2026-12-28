@@ -245,6 +245,8 @@ Invoke-Section 'MOTHERBOARD' {
 Invoke-Section 'RAM' {
     $sticks = @(Get-CimInstance Win32_PhysicalMemory | Where-Object { $_.Capacity })
     if (-not $sticks.Count) { throw 'Windows returned no memory sticks.' }
+    # Most brands write the latency (CL) after the speed in the part number: 6000C30, 6000J3040, KF560C30
+    $latency = "$(@($sticks | Where-Object { $_.PartNumber -match '[4-9]\d(0|00)?(HC|[CJZ])[2-6]\d' })[0].PartNumber)" -replace '^.*?[4-9]\d(?:0|00)?(?:HC|[CJZ])([2-6]\d).*$', '$1'
     $totalGB = [math]::Round(($sticks | Measure-Object Capacity -Sum).Sum / 1GB)
     Out-Field 'Total' "$totalGB GB in $($sticks.Count) stick(s)"
     foreach ($s in $sticks) {
@@ -257,6 +259,8 @@ Invoke-Section 'RAM' {
         Out-Field 'Running at' "$($s.ConfiguredClockSpeed) MT/s"
         Out-Field 'Serial number' $s.SerialNumber
     }
+    Out-Line
+    Out-Field 'Latency' $(if ($latency) { "CL$latency, read from the part number (seller said CL30)" } else { 'not in the part number. Search for the part number, or look at the EXPO profile in the BIOS' })
 
     $speed = ($sticks | Measure-Object ConfiguredClockSpeed -Minimum).Minimum
     $found = "$totalGB GB, $($sticks.Count) stick(s), $speed MT/s, $("$($sticks[0].Manufacturer)".Trim()) $("$($sticks[0].PartNumber)".Trim())"
@@ -265,6 +269,9 @@ Invoke-Section 'RAM' {
     elseif ($sticks.Count -ne 2) { Set-Check 'RAM' 'CHECK' $found 'The listing says 2 x 32 GB.' }
     elseif ($speed -lt 6000) {
         Set-Check 'RAM' 'CHECK' $found 'Running below 6000. Either EXPO is off in BIOS (easy fix) or the kit is slower. Look up the part number.'
+    }
+    elseif ($latency -and [int]$latency -gt 30) {
+        Set-Check 'RAM' 'CHECK' $found "The part number says CL$latency, the seller said CL30. It is slightly slower and cheaper."
     }
     else { Set-Check 'RAM' 'OK' $found }
 }

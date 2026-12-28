@@ -113,6 +113,7 @@ Scripts cannot run in the BIOS. You read it yourself, which takes about two minu
    | Motherboard, at the top | The same name as in the report |
    | Processor | AMD Ryzen 9 9950X |
    | Memory | 64 GB, two sticks of 32 GB |
+   | Memory profile (EXPO, sometimes DOCP) | 6000, with timings starting with 30, such as 30-36-36. That first number is the "CL30" |
    | Storage | Crucial, a name starting with `CT2000` |
    | Processor temperature | Steady, not climbing quickly |
 
