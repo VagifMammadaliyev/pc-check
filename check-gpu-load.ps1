@@ -13,7 +13,8 @@
 #>
 param(
     [int]$Seconds = 60,
-    [switch]$UseProcessor   # only for testing this script on a PC without a graphics card
+    [switch]$UseProcessor,  # only for testing this script on a PC without a graphics card
+    [string]$Inside         # used by the script itself, see "protection against crashes"
 )
 
 $ErrorActionPreference = 'Stop'
@@ -40,6 +41,7 @@ $Report = New-Object System.Collections.Generic.List[string]
 function Out-Line([string]$Text = '', [string]$Color = 'Gray') {
     Write-Host $Text -ForegroundColor $Color
     $Report.Add($Text)
+    if ($Inside) { try { [IO.File]::AppendAllText($Inside, "$Text`r`n") } catch { $Report.Add('    [detail] progress not saved') } }
 }
 
 # Technical details of a failed step: saved in the report only
@@ -57,6 +59,60 @@ foreach ($name in 'Stability', 'Memory', 'Temperature', 'Speed', 'Fans') {
 }
 function Set-Check([string]$Name, [string]$Result, [string]$Found, [string]$Note = '') {
     $Checks[$Name] = @{ Result = $Result; Found = $Found; Note = $Note }
+}
+
+# The result table and the saved file
+function Complete-Report {
+    Out-Line
+    Out-Line '==================== RESULT ====================' 'White'
+    $colors = @{ OK = 'Green'; CHECK = 'Yellow'; BAD = 'Red'; UNKNOWN = 'Yellow' }
+    foreach ($name in $Checks.Keys) {
+        $c = $Checks[$name]
+        Out-Line ('[{0,-7}] {1,-12} {2}' -f $c.Result, $name, $c.Found) $colors[$c.Result]
+        if ($c.Note) { Out-Line (' ' * 23 + "-> $($c.Note)") $colors[$c.Result] }
+    }
+    Out-Line
+    if (-not $samples.Count) {
+        Out-Line 'Heat and speed could not be read here. Look at Task Manager > Performance > GPU, or AMD Adrenalin > Performance.'
+    }
+    Out-Line 'This shows how healthy the card is now. It cannot show how long it was used before.'
+    Out-Line
+
+    $fileName = 'pc-gpu-report-{0:yyyyMMdd-HHmmss}.txt' -f (Get-Date)
+    $saved = $null
+    foreach ($folder in [Environment]::GetFolderPath('Desktop'), $PSScriptRoot, $env:TEMP) {
+        if (-not $folder) { continue }
+        $path = Join-Path $folder $fileName
+        try { $Report | Set-Content -Path $path -Encoding UTF8; $saved = $path; break } catch { continue }
+    }
+    if ($saved) { Write-Host "Report saved to $saved" -ForegroundColor Green }
+    else { Write-Host 'The report could not be saved. Take a photo of the screen.' -ForegroundColor Yellow }
+}
+
+# ---------------------------------------------------------------- protection against crashes
+
+# A broken card or driver can crash the whole program. So the test runs in a second PowerShell in the
+# same window, and this one stays alive to say what happened.
+if (-not $Inside -and $PSCommandPath) {
+    $progress = Join-Path ([IO.Path]::GetTempPath()) "pc-gpu-progress-$PID.txt"
+    $shell = Join-Path $PSHOME 'powershell.exe'
+    if (-not (Test-Path $shell)) { $shell = (Get-Process -Id $PID).Path }
+    $options = '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath, '-Seconds', $Seconds, '-Inside', $progress
+    if ($UseProcessor) { $options += '-UseProcessor' }
+    $code = $null
+    try { & $shell $options; $code = $LASTEXITCODE } catch { Add-Detail $_ }
+    $lines = @(Get-Optional { if (Test-Path $progress) { Get-Content $progress -Encoding UTF8; Remove-Item $progress -Force } })
+    if ($code -eq 0) { exit }
+    if ($lines) {
+        $samples = @()
+        $Report.AddRange([string[]]$lines)
+        Out-Line
+        Out-Line ('  The test program crashed (code 0x{0:X8}).' -f $code) 'Yellow'
+        Set-Check 'Stability' 'CHECK' 'the test program crashed' 'This can be the driver or the card. Restart the PC and test again. If it happens twice, do not accept the card.'
+        Complete-Report
+        exit
+    }
+    # The second PowerShell did not start, so the test runs here
 }
 
 # ---------------------------------------------------------------- load generator (OpenCL)
@@ -604,29 +660,4 @@ if ($card -and $card.Name -match '7900 XT$') {
     Out-Compare 'Power' $watts 315 'W' 'AMD typical board power. Some sensors leave out part of the card.'
 }
 
-# ---------------------------------------------------------------- summary
-
-Out-Line
-Out-Line '==================== RESULT ====================' 'White'
-$colors = @{ OK = 'Green'; CHECK = 'Yellow'; BAD = 'Red'; UNKNOWN = 'Yellow' }
-foreach ($name in $Checks.Keys) {
-    $c = $Checks[$name]
-    Out-Line ('[{0,-7}] {1,-12} {2}' -f $c.Result, $name, $c.Found) $colors[$c.Result]
-    if ($c.Note) { Out-Line (' ' * 23 + "-> $($c.Note)") $colors[$c.Result] }
-}
-Out-Line
-if (-not $samples.Count) {
-    Out-Line 'Heat and speed could not be read here. Look at Task Manager > Performance > GPU, or AMD Adrenalin > Performance.'
-}
-Out-Line 'This shows how healthy the card is now. It cannot show how long it was used before.'
-Out-Line
-
-$fileName = 'pc-gpu-report-{0:yyyyMMdd-HHmmss}.txt' -f (Get-Date)
-$saved = $null
-foreach ($folder in [Environment]::GetFolderPath('Desktop'), $PSScriptRoot, $env:TEMP) {
-    if (-not $folder) { continue }
-    $path = Join-Path $folder $fileName
-    try { $Report | Set-Content -Path $path -Encoding UTF8; $saved = $path; break } catch { continue }
-}
-if ($saved) { Write-Host "Report saved to $saved" -ForegroundColor Green }
-else { Write-Host 'The report could not be saved. Take a photo of the screen.' -ForegroundColor Yellow }
+Complete-Report

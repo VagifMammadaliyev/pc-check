@@ -85,11 +85,27 @@ jobs:
           'Loaded.'
 
       - name: Run the load test
+        env:
+          POCL_DEBUG: ${{ matrix.driver == 'pocl' && 'error,warning' || '' }}
         run: |
           & "$env:CONDA\Scripts\conda.exe" run -p C:\opencl --no-capture-output powershell -NoProfile -ExecutionPolicy Bypass -File .\check-gpu-load.ps1 -Seconds 10 -UseProcessor
           $report = Get-Content (Get-ChildItem ([Environment]::GetFolderPath('Desktop')) -Filter 'pc-gpu-report-*.txt').FullName
           $report | Select-String 'detail\]'
           if (-not ($report | Select-String '^\[OK +\] Stability')) { 'The load did not run correctly.'; exit 1 }
+
+      # A copy of the script that kills itself in the middle of the load, like a broken driver would
+      - name: Check that a crash is reported
+        if: matrix.driver == 'intel'
+        run: |
+          $desktop = [Environment]::GetFolderPath('Desktop')
+          Remove-Item "$desktop\pc-gpu-report-*.txt"
+          $line = '            $r = Read-Sensor'
+          $text = Get-Content .\check-gpu-load.ps1 -Raw
+          if (-not $text.Contains($line)) { 'The place for the crash was not found.'; exit 1 }
+          Set-Content .\crash.ps1 $text.Replace($line, '            [Environment]::FailFast("crash test")')
+          & "$env:CONDA\Scripts\conda.exe" run -p C:\opencl --no-capture-output powershell -NoProfile -ExecutionPolicy Bypass -File .\crash.ps1 -Seconds 10 -UseProcessor
+          $report = Get-Content "$desktop\pc-gpu-report-*.txt"
+          if (-not ($report | Select-String 'the test program crashed')) { 'The crash was not reported.'; exit 1 }
 
   # Pirated and "lite" versions of Windows often have parts removed or switched off
   damaged-windows:
