@@ -94,7 +94,12 @@ Every script saves its full output in a file on the Desktop, with more technical
 $d = [Environment]::GetFolderPath('Desktop'); Get-Content "$d\pc-*report*.txt" -Encoding UTF8 | Set-Content "$d\all-reports.txt" -Encoding UTF8
 ```
 
-Copy it to a USB stick. If you have none, take clear photos of each RESULT table. Do not sign in to your email or chat accounts on this PC: a pirated Windows can contain programs that steal passwords.
+To have Claude check them:
+
+- **With your own laptop:** copy the file over with a USB stick and give Claude its location.
+- **With only a phone:** before you leave home, type `/remote-control` in Claude Code. The same chat then opens in the Claude app on your phone, and you can send photos and files there ([how it works](https://code.claude.com/docs/en/remote-control)). The computer at home must stay on, awake and online, with the session open. Send clear photos of each RESULT table, and of everything marked BAD, CHECK or FLAG.
+
+Do not sign in to your email or chat accounts on this PC: a pirated Windows can contain programs that steal passwords.
 
 ## Check in the BIOS (by hand)
 
