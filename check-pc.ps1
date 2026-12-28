@@ -157,6 +157,24 @@ function ConvertFrom-Smart([byte[]]$b) {
     }
 }
 
+# Keeps one core busy for a few seconds and reads its real speed, the same way Task Manager does
+function Measure-BoostGHz([double]$BaseMHz) {
+    $worker = [powershell]::Create()
+    try {
+        $null = $worker.AddScript({ $end = (Get-Date).AddSeconds(7); while ((Get-Date) -lt $end) { foreach ($i in 1..20000) { $null = $i * $i } } })
+        $null = $worker.BeginInvoke()
+        [double]$best = 0
+        foreach ($try in 1..5) {
+            Start-Sleep -Seconds 1
+            $busiest = @(Get-CimInstance Win32_PerfFormattedData_Counters_ProcessorInformation |
+                    Where-Object { $_.Name -notmatch 'Total' } | Sort-Object PercentProcessorTime -Descending)[0]
+            $best = [math]::Max($best, $BaseMHz * $busiest.PercentProcessorPerformance / 100000)
+        }
+        if ($best -gt 0) { $best }
+    }
+    finally { $worker.Dispose() }
+}
+
 function Format-Data([double]$TB) {
     if ($TB -ge 1) { '{0:N2} TB' -f $TB } else { '{0:N0} GB' -f ($TB * 1000) }
 }
@@ -181,7 +199,10 @@ Invoke-Section 'CPU' {
     $name = "$($cpu.Name)".Trim()
     Out-Field 'Name' $name
     Out-Field 'Cores / threads' "$($cpu.NumberOfCores) / $($cpu.NumberOfLogicalProcessors)"
-    Out-Field 'Base clock' "$($cpu.MaxClockSpeed) MHz (Windows shows base speed here, not the 5.7 GHz boost)"
+    Out-Field 'Base speed' ('{0:N2} GHz (a 9950X has 4.30)' -f ($cpu.MaxClockSpeed / 1000))
+    $boost = Get-Optional { Measure-BoostGHz $cpu.MaxClockSpeed }
+    if ($boost) { Out-Field 'Boost speed, measured' ('{0:N2} GHz on one busy core (listing: up to 5.7, a bit less is normal)' -f $boost) }
+    else { Out-Field 'Boost speed, measured' '' }
     Out-Field 'L3 cache' "$([math]::Round($cpu.L3CacheSize / 1024)) MB"
     Out-Field 'Chip ID' $cpu.Caption
     Out-Field 'Socket' $cpu.SocketDesignation
