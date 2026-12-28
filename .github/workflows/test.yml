@@ -49,6 +49,18 @@ jobs:
 
   # The Windows test machines have no graphics card, so the load runs on the processor through PoCL
   gpu-load-on-processor:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # pocl needs zstd.dll, but its package does not ask for it
+          - driver: pocl
+            packages: pocl zstd
+            file: C:\opencl\Library\bin\pocl.dll
+          - driver: intel
+            packages: intel-opencl-rt
+            file: C:\opencl\Library\bin\intel-ocl-cpu\intelocl64.dll
+    name: gpu-load-on-processor (${{ matrix.driver }})
     runs-on: windows-latest
     timeout-minutes: 15
     defaults:
@@ -59,16 +71,22 @@ jobs:
 
       - name: Install a software OpenCL driver
         run: |
-          & "$env:CONDA\Scripts\conda.exe" create -y -q -p C:\pocl -c conda-forge --override-channels pocl khronos-opencl-icd-loader
-          Get-ChildItem C:\pocl -Recurse -Include 'OpenCL.dll', 'pocl*.dll', '*.icd' | ForEach-Object FullName
+          & "$env:CONDA\Scripts\conda.exe" create -y -q -p C:\opencl -c conda-forge --override-channels khronos-opencl-icd-loader ${{ matrix.packages }}
+          $key = 'HKLM:\SOFTWARE\Khronos\OpenCL\Vendors'
+          New-Item $key -Force | Out-Null
+          New-ItemProperty $key -Name '${{ matrix.file }}' -Value 0 -PropertyType DWord -Force | Out-Null
+
+      - name: Check that Windows can load the driver
+        run: |
+          Add-Type -Namespace Test -Name Native -MemberDefinition '[DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)] public static extern IntPtr LoadLibraryEx(string file, IntPtr zero, uint flags);'
+          $loaded = [Test.Native]::LoadLibraryEx('${{ matrix.file }}', [IntPtr]::Zero, 8)
+          $code = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
+          if ($loaded -eq [IntPtr]::Zero) { "Not loaded, Windows error $code"; exit 1 }
+          'Loaded.'
 
       - name: Run the load test
         run: |
-          $env:OCL_ICD_FILENAMES = 'C:\pocl\Library\bin\pocl.dll'
-          $key = 'HKLM:\SOFTWARE\Khronos\OpenCL\Vendors'
-          New-Item $key -Force | Out-Null
-          New-ItemProperty $key -Name $env:OCL_ICD_FILENAMES -Value 0 -PropertyType DWord -Force | Out-Null
-          & "$env:CONDA\Scripts\conda.exe" run -p C:\pocl --no-capture-output powershell -NoProfile -ExecutionPolicy Bypass -File .\check-gpu-load.ps1 -Seconds 10 -UseProcessor
+          & "$env:CONDA\Scripts\conda.exe" run -p C:\opencl --no-capture-output powershell -NoProfile -ExecutionPolicy Bypass -File .\check-gpu-load.ps1 -Seconds 10 -UseProcessor
           $report = Get-Content (Get-ChildItem ([Environment]::GetFolderPath('Desktop')) -Filter 'pc-gpu-report-*.txt').FullName
           $report | Select-String 'detail\]'
           if (-not ($report | Select-String '^\[OK +\] Stability')) { 'The load did not run correctly.'; exit 1 }
