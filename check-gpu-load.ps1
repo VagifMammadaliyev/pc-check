@@ -353,7 +353,8 @@ __kernel void verify(__global uint* m, uint seed, volatile __global uint* wrong)
     public static void Start(Card card, int seconds)
     {
         Done = false; Stop = false; Error = ""; Batches = 0;
-        Thread t = new Thread(delegate() { Work(card, seconds); });
+        // Drivers build the test on this thread, and some need far more stack than the usual 1 MB
+        Thread t = new Thread(delegate() { Work(card, seconds); }, 64 << 20);
         t.IsBackground = true;
         t.Start();
     }
