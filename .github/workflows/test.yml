@@ -12,7 +12,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, windows-11-arm]
-        test: [check-pc, check-basic, check-tamper, check-gpu-load, check-cmd, restricted-mode, turkish-language]
+        test: [check-pc, check-basic, check-tamper, check-gpu-load, check-ssd-speed, check-cmd, restricted-mode, turkish-language]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     defaults:
@@ -27,6 +27,7 @@ jobs:
           if "${{ matrix.test }}"=="check-basic" powershell -NoProfile -ExecutionPolicy Bypass -File .\check-basic.ps1 2> errors.txt
           if "${{ matrix.test }}"=="check-tamper" powershell -NoProfile -ExecutionPolicy Bypass -File .\check-tamper.ps1 2> errors.txt
           if "${{ matrix.test }}"=="check-gpu-load" powershell -NoProfile -ExecutionPolicy Bypass -File .\check-gpu-load.ps1 -Seconds 10 2> errors.txt
+          if "${{ matrix.test }}"=="check-ssd-speed" powershell -NoProfile -ExecutionPolicy Bypass -File .\check-ssd-speed.ps1 2> errors.txt
           if "${{ matrix.test }}"=="check-cmd" call .\check-cmd.cmd < NUL 2> errors.txt
           if "${{ matrix.test }}"=="restricted-mode" powershell -NoProfile -ExecutionPolicy Bypass -Command "$ExecutionContext.SessionState.LanguageMode = 'ConstrainedLanguage'; & .\check-pc.ps1" 2> errors.txt
           if "${{ matrix.test }}"=="turkish-language" powershell -NoProfile -ExecutionPolicy Bypass -Command "[Threading.Thread]::CurrentThread.CurrentCulture = 'tr-TR'; & .\check-pc.ps1" 2> errors.txt
@@ -59,7 +60,7 @@ jobs:
         run: |
           & "$env:CONDA\Scripts\conda.exe" create -y -q -p C:\pocl -c conda-forge --override-channels pocl khronos-opencl-icd-loader
           Get-ChildItem C:\pocl -Recurse -Include 'OpenCL.dll', 'pocl*.dll', '*.icd' | ForEach-Object FullName
-          $driver = Get-ChildItem C:\pocl -Recurse -Filter 'pocl*.dll' | Select-Object -First 1
+          $driver = Get-ChildItem C:\pocl -Recurse -Filter 'pocl.dll' | Select-Object -First 1
           $key = 'HKLM:\SOFTWARE\Khronos\OpenCL\Vendors'
           New-Item $key -Force | Out-Null
           New-ItemProperty $key -Name $driver.FullName -Value 0 -PropertyType DWord -Force | Out-Null
@@ -116,9 +117,9 @@ jobs:
         shell: cmd
         run: |
           if "${{ matrix.damage }}"=="scripts-blocked" (
-            for %%s in (check-pc check-tamper check-gpu-load check-basic) do powershell -NoProfile -Command "iex (Get-Content .\%%s.ps1 -Raw)" 2>> errors.txt
+            for %%s in (check-pc check-tamper check-gpu-load check-ssd-speed check-basic) do powershell -NoProfile -Command "iex (Get-Content .\%%s.ps1 -Raw)" 2>> errors.txt
           ) else (
-            for %%s in (check-pc check-tamper check-gpu-load check-basic) do powershell -NoProfile -ExecutionPolicy Bypass -File .\%%s.ps1 2>> errors.txt
+            for %%s in (check-pc check-tamper check-gpu-load check-ssd-speed check-basic) do powershell -NoProfile -ExecutionPolicy Bypass -File .\%%s.ps1 2>> errors.txt
           )
           call .\check-cmd.cmd < NUL 2>> errors.txt
 

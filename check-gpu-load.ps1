@@ -572,6 +572,30 @@ if ($samples.Count -ge 5) {
     elseif ($core -ge 65 -or $hot -ge 80) { Set-Check 'Fans' 'CHECK' 'no fan speed was reported' 'Look at the card: all fans must turn when it is hot.' }
 }
 
+# ---------------------------------------------------------------- measured against promised
+
+# AMD's numbers for the RX 7900 XT, from amd.com. XFX's own numbers for its MERC 310 models, from xfxforce.com.
+if ($card -and $card.Name -match '7900 XT$') {
+    function Out-Compare([string]$What, $Measured, [double]$Promised, [string]$Unit, [string]$Remark) {
+        $left = if ($Measured -gt 0) { '{0:N0} {1}' -f $Measured, $Unit } else { 'not measured' }
+        $share = if ($Measured -gt 0) { '{0:N0}%' -f (100 * $Measured / $Promised) } else { '' }
+        Out-Line ('  {0,-18} {1,-14} {2,-14} {3,-6} {4}' -f $What, $left, ('{0:N0} {1}' -f $Promised, $Unit), $share, $Remark)
+    }
+    $clocked = @($samples | Where-Object { $_.Clock -gt 0 })
+    $top = ($clocked | Measure-Object Clock -Maximum).Maximum
+    $usual = ($clocked | Measure-Object Clock -Average).Average
+    $watts = ($samples | Measure-Object Power -Maximum).Maximum
+    $trillions = if ([GpuLoad]::Seconds -gt 0) { [GpuLoad]::Operations / [GpuLoad]::Seconds / 1e12 } else { 0 }
+    Out-Line
+    Out-Line '=== MEASURED AGAINST PROMISED (RX 7900 XT) ===' 'Cyan'
+    Out-Line ('  {0,-18} {1,-14} {2,-14} {3}' -f '', 'measured', 'promised', 'share')
+    Out-Compare 'Highest speed' $top 2400 'MHz' 'AMD boost speed. XFX MERC 310 cards: 2,535 to 2,560.'
+    Out-Compare 'Speed under load' $usual 2000 'MHz' 'AMD game speed. 100% or more is good.'
+    Out-Compare 'Memory speed' ([GpuLoad]::MemorySpeed) 800 'GB/s' 'The promise is a theoretical maximum. Real tests stay below it.'
+    Out-Compare 'Computing' $trillions 51.6 'TFLOPS' 'The promise needs perfect conditions. About half is normal here.'
+    Out-Compare 'Power' $watts 315 'W' 'AMD typical board power. Some sensors leave out part of the card.'
+}
+
 # ---------------------------------------------------------------- summary
 
 Out-Line

@@ -254,6 +254,11 @@ $Devices = @(Get-Hardware 'Win32_PnPEntity')
 $Computer = @(Get-Hardware 'Win32_ComputerSystem')[0]
 $IsVirtual = "$($Computer.Manufacturer) $($Computer.Model)" -match 'VMware|VirtualBox|innotek|QEMU|KVM|Xen|Parallels|Virtual Machine|Bochs'
 $Os = @(Get-Hardware 'Win32_OperatingSystem')[0]
+$Installed = $Os.InstallDate
+if (-not $Installed) {
+    $seconds = Get-RegistryValue 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' 'InstallDate'
+    if ($seconds) { $Installed = [DateTimeOffset]::FromUnixTimeSeconds($seconds).LocalDateTime }
+}
 $CpuKeys = @(Get-Optional { Get-ItemProperty "$HardwareKey\CentralProcessor\*" } | Where-Object { $_ })
 
 $bytes = Get-Optional { [HwQuery]::Firmware() }
@@ -737,6 +742,7 @@ Invoke-Check 'Virus protection' @{
     ByHand   = 'Windows Security > Virus & threat protection > Manage settings > Exclusions.'
 } {
     $s = Get-MpComputerStatus
+    if (-not $s) { return }
     $p = Get-Optional { Get-MpPreference }
     $ignored = @(@($p.ExclusionPath) + @($p.ExclusionProcess) + @($p.ExclusionExtension) | Where-Object { $_ })
     $lines = @("Protection on       : $($s.RealTimeProtectionEnabled)", "Ignored items       : $($ignored.Count)") + $ignored
@@ -758,12 +764,12 @@ Invoke-Check 'Event log was not cleared' @{
     ByHand   = 'Event Viewer > Windows Logs > System. Look at the date of the oldest entry.'
 } {
     $first = Get-WinEvent -LogName System -Oldest -MaxEvents 1
-    $lines = @(('Log starts          : {0:yyyy-MM-dd HH:mm}' -f $first.TimeCreated), ('Windows installed   : {0:yyyy-MM-dd HH:mm}' -f $Os.InstallDate))
+    $lines = @(('Log starts          : {0:yyyy-MM-dd HH:mm}' -f $first.TimeCreated), ('Windows installed   : {0:yyyy-MM-dd HH:mm}' -f $Installed))
     $cleared = @()
     try { $cleared = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-Eventlog'; Id = 104 }) }
     catch { if ($_.FullyQualifiedErrorId -notmatch 'NoMatchingEventsFound') { throw } }
     # Windows setup clears the log itself before the installation is finished
-    if ($Os.InstallDate) { $cleared = @($cleared | Where-Object { $_.TimeCreated -gt $Os.InstallDate }) }
+    if ($Installed) { $cleared = @($cleared | Where-Object { $_.TimeCreated -gt $Installed }) }
     foreach ($e in $cleared) { $lines += ('Cleared on          : {0:yyyy-MM-dd HH:mm}' -f $e.TimeCreated) }
     if (-not $cleared.Count) { $lines += 'Not cleared since Windows was installed.' }
     @{ Ok = -not $cleared.Count; Evidence = $lines }

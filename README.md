@@ -2,13 +2,14 @@
 
 Scripts to check a Windows PC before you pay for it: are the parts the ones in the listing, how much was the SSD used, and does anything look faked?
 
-They use only what comes with Windows 10 and 11. They only read information, install nothing and change no settings. Each one saves a report on the Desktop.
+They use only what comes with Windows 10 and 11. They install nothing and change no settings. Each one saves a report on the Desktop. Only the SSD speed test writes more than that: 4 GB of temporary files, which it deletes.
 
 | Script | What it does | When to run it |
 |---|---|---|
 | `check-pc.ps1` | Compares the parts with the listing: `OK`, `CHECK` or `BAD` | First, always |
 | `check-tamper.ps1` | Looks for faked details and gives a rough percentage | Second |
 | `check-gpu-load.ps1` | Keeps the graphics card busy for a minute, tests its memory, and watches heat and speed | Third |
+| `check-ssd-speed.ps1` | Measures the SSD's real read and write speed. Writes only 4 GB | Fourth |
 | `check-basic.ps1` | Lists the parts without judging them | Only if `check-pc.ps1` does not work |
 | `check-cmd.cmd` | Shows the main part names without PowerShell | Only if PowerShell does not work |
 
@@ -22,15 +23,16 @@ The expected parts are written inside the scripts. On any other PC, `BAD` result
    ```powershell
    cd $env:TEMP
    $u = 'https://raw.githubusercontent.com/VagifMammadaliyev/pc-check/master'
-   'check-pc.ps1','check-tamper.ps1','check-gpu-load.ps1','check-basic.ps1','check-cmd.cmd' | % { curl.exe -fLO "$u/$_" }
+   'check-pc.ps1','check-tamper.ps1','check-gpu-load.ps1','check-ssd-speed.ps1','check-basic.ps1','check-cmd.cmd' | % { curl.exe -fLO "$u/$_" }
    ```
 
-3. Run the three main ones:
+3. Run the four main ones:
 
    ```powershell
    powershell -NoProfile -ExecutionPolicy Bypass -File .\check-pc.ps1
    powershell -NoProfile -ExecutionPolicy Bypass -File .\check-tamper.ps1
    powershell -NoProfile -ExecutionPolicy Bypass -File .\check-gpu-load.ps1
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\check-ssd-speed.ps1
    ```
 
 4. Backups, only if needed:
@@ -48,7 +50,7 @@ powershell -NoProfile -Command "iex (Get-Content .\check-pc.ps1 -Raw)"
 
 **Pirated or "lite" Windows?** Parts such as the antivirus are often removed. The scripts skip what is missing and show `UNKNOWN` or `SKIP`.
 
-**No internet there?** Copy the five files to a USB stick first. In the terminal, type `cd D:\` (use the stick's letter) and start from step 3.
+**No internet there?** Copy the six files to a USB stick first. In the terminal, type `cd D:\` (use the stick's letter) and start from step 3.
 
 ## Read the results
 
@@ -74,7 +76,15 @@ The percentage at the end is a rough score, not proof. **Check every flag by han
 - `Temperature`: the hottest spot should stay under 95 C. A gap of 30 C or more to the core can mean old thermal paste.
 - For a better heat test, add `-Seconds 180` to the command.
 
+For an RX 7900 XT it also shows the measured numbers next to what AMD promises.
+
 It shows how healthy the card is now. Graphics cards do not record how long they were used.
+
+**`check-ssd-speed.ps1`** shows the measured speed next to what Crucial promises.
+
+- 8,000 MB/s or more when reading proves that the drive is Gen5 and sits in the Gen5 slot.
+- 5,000 to 7,400 MB/s is Gen4 speed. Ask the seller to move the drive to the Gen5 slot.
+- 4 GB of writing is about 0.0003% of what the drive is rated for.
 
 ## Check in the BIOS (by hand)
 

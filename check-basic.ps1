@@ -42,6 +42,9 @@ Show 'RAM (want: 2 sticks of 32 GB, 6000)' {
 Show 'GRAPHICS CARD (want: DEV_744C, REV_CC = RX 7900 XT, and SUBSYS ending in 1EAE = XFX)' {
     Get-CimInstance Win32_VideoController | Format-List Name, PNPDeviceID, DriverVersion
 }
+Show 'GRAPHICS CARD, second source (REV_CC = RX 7900 XT, SUBSYS ending in 1EAE = XFX)' {
+    Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Enum\PCI' | ForEach-Object { $_.PSChildName } | Where-Object { $_ -match 'DEV_744C' }
+}
 Show 'GRAPHICS MEMORY (want: about 20 GB)' {
     foreach ($n in '0000', '0001', '0002', '0003') {
         if (Test-Path "$DisplayKey\$n") {
@@ -56,6 +59,9 @@ Show 'DRIVES (want: Crucial, model starting with CT2000)' {
 }
 Show 'DRIVES, second source' {
     Get-CimInstance Win32_DiskDrive | Format-List Model, Size, FirmwareRevision, SerialNumber, Status
+}
+Show 'DRIVES, third source' {
+    Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\disk\Enum' | Format-List 0, 1, 2, 3
 }
 Show 'DRIVE USAGE (needs admin; a new drive has few hours and Wear 0)' {
     foreach ($disk in Get-PhysicalDisk) {
